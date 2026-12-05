@@ -3,21 +3,38 @@ name: StealthyStream Multi-Source Aggregator
 on:
   workflow_dispatch:
 
-# ╔═════════════════════════════════════════════════╗
-#      ⚙️   پنل کنترل — بخش‌ها را فعال یا غیرفعال کنید             
-# ╠═════════════════════════════════════════════════╣
-#     ENABLE_GITHUB_FETCH      ›   دریافت از گیت‌هاب       
-#     ENABLE_TELEGRAM_FETCH    ›   دریافت از تلگرام         
-#     ENABLE_INJECT            ›   تمیز IP تزریق       
-#     ENABLE_LIVE_TEST         ›   تست زنده سرورها        
-#     ENABLE_DEDUPLICATE       ›   حذف تکراری‌ها          
-# ╚═════════════════════════════════════════════════╝
+# ╔════════════════════════════════════════════════╗
+#       ⚙️   پنل کنترل — بخش‌ها را فعال یا غیرفعال کنید
+# ╠════════════════════════════════════════════════╣
+#     ENABLE_GITHUB_FETCH      ›   دریافت از گیت‌هاب
+#     ENABLE_TELEGRAM_FETCH    ›   دریافت از تلگرام
+#     ENABLE_INJECT            ›   تمیز IP تزریق
+#     ENABLE_LIVE_TEST         ›   تست زنده سرورها
+#     ENABLE_DEDUPLICATE       ›   حذف تکراری‌ها
+# ╚════════════════════════════════════════════════╝
 env:
   ENABLE_GITHUB_FETCH: 'true'
   ENABLE_TELEGRAM_FETCH: 'true'
   ENABLE_INJECT: 'false'
   ENABLE_LIVE_TEST: 'true'
   ENABLE_DEDUPLICATE: 'true'
+
+  # ╔═════════════════════╗
+  #    🧬 پنل انتخاب پروتکل
+  # ╚═════════════════════╝ 
+  PROTO_VLESS:      'true'
+  PROTO_TROJAN:     'true'
+  PROTO_VMESS:      'true'
+  PROTO_SS:         'true'
+  PROTO_SSR:        'true'
+  PROTO_HYSTERIA:   'true'
+  PROTO_HYSTERIA2:  'true'
+  PROTO_TUIC:       'true'
+  PROTO_WIREGUARD:  'true'
+  PROTO_MIERU:      'true'
+
+  TEST_SAFE_PROTOCOLS: 'vless,trojan'
+  AUTO_SAFE_FOR_TEST:  'true'
 
 permissions:
   contents: write
@@ -32,9 +49,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
 
-      # ╔════════════════════════╗
-      #     📦 آماده‌سازی پروژه         
-      # ╚════════════════════════╝
+      # ╔═══════════════════════╗
+      #     📦 آماده‌سازی پروژه
+      # ╚═══════════════════════╝
 
       - name: Checkout Repository
         uses: actions/checkout@v4
@@ -51,16 +68,17 @@ jobs:
           python -m pip install --upgrade pip || echo "pip upgrade skipped"
           pip install --retries 5 requests || { echo "requests install failed"; exit 1; }
 
-      # ╔═══════════════════════════════════╗
-      #     📥 گردآوری و پالایش کانفیگ‌های خام              
-      # ╚═══════════════════════════════════╝
+      # ╔══════════════════════════════════╗
+      #     📥 گردآوری و پالایش کانفیگ‌های خام
+      # ╚══════════════════════════════════╝
 
       - name: "Step 1 » Fetch & Filter Configs"
         run: |
           python - << 'PYEOF' || true
           import os, re, html, base64, ipaddress, sys, time
+          import json as _json
           import requests
-          from urllib.parse import urlparse, parse_qs, quote, unquote
+          from urllib.parse import urlparse, parse_qs, unquote
           from requests.adapters import HTTPAdapter
           try:
               from urllib3.util.retry import Retry
@@ -70,19 +88,60 @@ jobs:
           T0 = time.time()
           ENABLE_GITHUB = os.getenv('ENABLE_GITHUB_FETCH', 'true') == 'true'
           ENABLE_TELEGRAM = os.getenv('ENABLE_TELEGRAM_FETCH', 'true') == 'true'
+          ENABLE_LIVE_TEST = os.getenv('ENABLE_LIVE_TEST', 'true') == 'true'
           GITHUB_SOURCES_FILE = "sources_github.txt"
           TELEGRAM_SOURCES_FILE = "sources_telegram.txt"
 
           TIMEOUT, MAX_BYTES, CHANNEL_SLEEP = 15, 5_000_000, 0.4
           HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"}
-          VLESS_TROJAN_PROTOCOLS = ("vless://", "trojan://")
-          ALL_PROTOCOLS = VLESS_TROJAN_PROTOCOLS
           UNSAFE_PATTERNS = (
               "insecure=1","insecure=true","allowinsecure=1","allowinsecure=true",
               "skip-cert-verify=1","skip-cert-verify=true","tlsinsecure=1",
               "tlsinsecure=true","mitm","@127.0.0.1:","@localhost:","@0.0.0.0:"
           )
-          CONFIG_REGEX = re.compile(r'(?:vless|trojan)://[^\s<>"\'`]+', re.IGNORECASE)
+
+          SCHEME_TO_PROTO = {
+              'vless': 'vless', 'trojan': 'trojan', 'vmess': 'vmess',
+              'ss': 'ss', 'ssr': 'ssr',
+              'hysteria': 'hysteria', 'hysteria2': 'hysteria2', 'hy2': 'hysteria2',
+              'tuic': 'tuic', 'wireguard': 'wireguard', 'mieru': 'mieru',
+          }
+
+          def get_active_protocols():
+              enabled = {p for p in set(SCHEME_TO_PROTO.values())
+                         if os.getenv('PROTO_' + p.upper(), 'false') == 'true'}
+              safe_mode = (ENABLE_LIVE_TEST
+                           and os.getenv('AUTO_SAFE_FOR_TEST', 'true') == 'true')
+              if safe_mode:
+                  safe = {s.strip().lower() for s in
+                          os.getenv('TEST_SAFE_PROTOCOLS', 'vless,trojan').split(',')
+                          if s.strip()}
+                  effective = enabled & safe
+                  if enabled - safe:
+                      print(f"🛡️ Safe-Mode: {sorted(enabled - safe)} → غیرفعال")
+              else:
+                  effective = enabled
+              print(f"🧬 پروتکل‌های فعال: {sorted(effective)}")
+              return effective
+
+          ACTIVE_PROTOCOLS = get_active_protocols()
+          if not ACTIVE_PROTOCOLS:
+              print("🛑 هیچ پروتکلی فعال نیست. خروج.")
+              sys.exit(0)
+
+          _PROTO_RE = re.compile(r'^([a-z0-9]+)://', re.IGNORECASE)
+          def line_proto(s):
+              m = _PROTO_RE.match(s)
+              return SCHEME_TO_PROTO.get(m.group(1).lower()) if m else None
+
+          def is_active_config(s):
+              return line_proto(s) in ACTIVE_PROTOCOLS
+
+          _schemes = '|'.join(sorted(set(
+              k for k, v in SCHEME_TO_PROTO.items() if v in ACTIVE_PROTOCOLS)))
+          CONFIG_REGEX = re.compile(rf'(?:{_schemes})://[^\s<>"\'`]+', re.IGNORECASE)
+          ALL_PROTOCOLS = tuple(f"{k}://" for k in SCHEME_TO_PROTO)
+
           raw_items = []
 
           def load_github_sources(path=GITHUB_SOURCES_FILE):
@@ -191,71 +250,97 @@ jobs:
               try:
                   parsed = urlparse(line)
                   protocol = (parsed.scheme or "").lower()
-                  if not protocol or not parsed.netloc or "@" not in parsed.netloc: return None
+                  proto = SCHEME_TO_PROTO.get(protocol)
+                  if not proto: return None
 
-                  low_line = line.lower()
-                  if "type=xhttp" in low_line or "extra=" in low_line:
+                  if proto in ('vless', 'trojan'):
+                      if not parsed.netloc or "@" not in parsed.netloc: return None
+
+                      low_line = line.lower()
+                      if "type=xhttp" in low_line or "extra=" in low_line:
+                          try:
+                              ui_raw, netloc = parsed.netloc.rsplit("@", 1)
+                              uuid = unquote(ui_raw).strip().lower()
+                              _h, port = split_host_port(netloc)
+                              return ("xhttp", uuid, port, parsed.path)
+                          except Exception:
+                              return ("xhttp_raw", line.split("#")[0])
+
+                      ui_raw, netloc = parsed.netloc.rsplit("@", 1)
+                      user_info = unquote(ui_raw).strip().lower()
+                      if not user_info: return None
+                      if re.match(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.", user_info): return None
+                      if re.match(r"^[0-9a-f]{32}\.[0-9a-z]", user_info): return None
+                      host, port = split_host_port(netloc)
+                      host = unquote(host).strip("[]").lower().rstrip(".")
+                      if is_private_or_invalid_host(host): return None
+                      q = parse_qs(parsed.query, keep_blank_values=False)
+
+                      def qv(*keys):
+                          for k in keys:
+                              kl = k.lower()
+                              for actual, vals in q.items():
+                                  if actual.lower() == kl and vals:
+                                      v = vals[0]
+                                      if v is not None and v != "": return v.strip()
+                          return ""
+
+                      host_param = qv("host").lower().rstrip(".")
+                      if "/" in host_param or "?" in host_param: host_param = ""
+                      sni = qv("sni","serverName","peer","server_name").lower().rstrip(".")
+                      pbk = qv("pbk","publicKey","public_key")
+                      sid = qv("sid","shortId","short_id")
+                      net_type = qv("type","net").lower() or "tcp"
+                      path = qv("path","serviceName","service_name")
+                      security = qv("security").lower() or "none"
+                      flow = qv("flow").lower()
+                      mode = qv("mode").lower()
+                      alpn = qv("alpn").lower()
+                      encryption = qv("encryption").lower() or "none"
+                      header_type = qv("headerType","headertype").lower()
+                      if header_type == "none": header_type = ""
+                      if proto != "trojan" and security in ("","none") and encryption in ("","none"): return None
+                      if pbk and not re.match(r"^[A-Za-z0-9_\-+/=]+$", pbk): return None
+
+                      if not path: path = "/"
+                      elif "?" in path:
+                          base_p, query = path.split("?", 1)
+                          q_low = query.lower()
+                          branding = ("telegram","planb_net","marambashi","tootffarangi",
+                                      "v2ray_confiig","evay_vpn","mtmvpn","bored_vpn",
+                                      "iranping24","mehrosaboran","tehranargo","dailyconfigs",
+                                      "i10vpn","b2hub","amiraxvpn","atovpn","spiddy",
+                                      "javidnamaniran","arsalanvpn","v2raxx","mitivpn")
+                          is_branding = (not q_low or q_low.startswith("ed=") or any(t in q_low for t in branding))
+                          path = base_p if is_branding else (base_p + "?" + query)
+
+                      if pbk or sid: identity = ("reality", pbk, sid, sni, flow)
+                      elif host_param: identity = ("host", host_param, path, net_type, mode, alpn)
+                      elif sni: identity = ("sni", sni, path, net_type, mode, alpn)
+                      else: identity = ("uuid_only",)
+                      return (protocol, user_info, port, identity, security, net_type,
+                              path, mode, alpn, encryption, header_type)
+
+                  if proto == 'vmess':
                       try:
-                          user_info_raw, netloc = parsed.netloc.rsplit("@", 1)
-                          uuid = unquote(user_info_raw).strip().lower()
-                          _host, port = split_host_port(netloc)
-                          return ("xhttp", uuid, port, parsed.path)
+                          payload = line.split('#', 1)[0][len('vmess://'):].strip()
+                          pad = '=' * ((4 - len(payload) % 4) % 4)
+                          decoded = base64.b64decode(payload + pad, validate=False).decode('utf-8','ignore')
+                          d = _json.loads(decoded)
+                          return ('vmess', d.get('add',''), str(d.get('port','')),
+                                  d.get('id',''), d.get('net',''), d.get('path',''))
                       except Exception:
-                          return ("xhttp_raw", line.split("#")[0])
+                          return ('vmess_raw', line.split('#', 1)[0].strip())
 
-                  user_info_raw, netloc = parsed.netloc.rsplit("@", 1)
-                  user_info = unquote(user_info_raw).strip().lower()
-                  if not user_info: return None
-                  if re.match(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.", user_info): return None
-                  if re.match(r"^[0-9a-f]{32}\.[0-9a-z]", user_info): return None
-                  host, port = split_host_port(netloc)
-                  host = unquote(host).strip("[]").lower().rstrip(".")
-                  if is_private_or_invalid_host(host): return None
-                  q = parse_qs(parsed.query, keep_blank_values=False)
+                  if proto in ('ss', 'tuic', 'hysteria2') and '@' in parsed.netloc:
+                      ui_raw, netloc = parsed.netloc.rsplit("@", 1)
+                      user_info = unquote(ui_raw).strip().lower()
+                      host, port = split_host_port(netloc)
+                      host = unquote(host).strip("[]").lower().rstrip(".")
+                      if is_private_or_invalid_host(host): return None
+                      return (proto, user_info, host, port, parsed.path or '/')
 
-                  def qv(*keys):
-                      for k in keys:
-                          kl = k.lower()
-                          for actual, vals in q.items():
-                              if actual.lower() == kl and vals:
-                                  v = vals[0]
-                                  if v is not None and v != "": return v.strip()
-                      return ""
-
-                  host_param = qv("host").lower().rstrip(".")
-                  if "/" in host_param or "?" in host_param: host_param = ""
-                  sni = qv("sni","serverName","peer","server_name").lower().rstrip(".")
-                  pbk = qv("pbk","publicKey","public_key")
-                  sid = qv("sid","shortId","short_id")
-                  net_type = qv("type","net").lower() or "tcp"
-                  path = qv("path","serviceName","service_name")
-                  security = qv("security").lower() or "none"
-                  flow = qv("flow").lower()
-                  mode = qv("mode").lower()
-                  alpn = qv("alpn").lower()
-                  encryption = qv("encryption").lower() or "none"
-                  header_type = qv("headerType","headertype").lower()
-                  if header_type == "none": header_type = ""
-                  if protocol != "trojan" and security in ("","none") and encryption in ("","none"): return None
-                  if pbk and not re.match(r"^[A-Za-z0-9_\-+/=]+$", pbk): return None
-
-                  if not path: path = "/"
-                  elif "?" in path:
-                      base, query = path.split("?", 1)
-                      q_low = query.lower()
-                      branding = ("telegram","planb_net","marambashi","tootffarangi",
-                                  "v2ray_confiig","evay_vpn","mtmvpn","bored_vpn",
-                                  "iranping24","mehrosaboran","tehranargo","dailyconfigs",
-                                  "i10vpn","b2hub","amiraxvpn","atovpn","spiddy",
-                                  "javidnamaniran","arsalanvpn","v2raxx","mitivpn")
-                      is_branding = (not q_low or q_low.startswith("ed=") or any(t in q_low for t in branding))
-                      path = base if is_branding else (base + "?" + query)
-
-                  if pbk or sid: identity = ("reality", pbk, sid, sni, flow)
-                  elif host_param: identity = ("host", host_param, path, net_type, mode, alpn)
-                  elif sni: identity = ("sni", sni, path, net_type, mode, alpn)
-                  else: identity = ("uuid_only",)
-                  return (protocol, user_info, port, identity, security, net_type, path, mode, alpn, encryption, header_type)
+                  return (proto, line.split('#', 1)[0].strip())
               except Exception:
                   return None
 
@@ -274,7 +359,7 @@ jobs:
                       for line in content.replace("\r","").split("\n"):
                           s = line.strip()
                           if not s or s in seen_in_source: continue
-                          if s.lower().startswith(VLESS_TROJAN_PROTOCOLS):
+                          if is_active_config(s):
                               seen_in_source.add(s); raw_items.append(s); added += 1
                       print(f"✅ [{label}] +{added}  ←  {url}")
                   except Exception as e:
@@ -301,7 +386,7 @@ jobs:
                           c = cfg.strip().rstrip('.,;()[]{}\'"')
                           if not c or c in seen: continue
                           seen.add(c)
-                          if c.lower().startswith(VLESS_TROJAN_PROTOCOLS):
+                          if is_active_config(c):
                               raw_items.append(c); count += 1
                       print(f"✅ @{name}: +{count}")
                   except Exception as e:
@@ -316,7 +401,7 @@ jobs:
                       with open("custom.txt","r",encoding="utf-8") as f:
                           for line in f.read().replace("\r","").split("\n"):
                               s = line.strip()
-                              if s and s.lower().startswith(VLESS_TROJAN_PROTOCOLS):
+                              if s and is_active_config(s):
                                   raw_items.append(s)
                       print("✅ custom.txt بارگذاری شد.")
                   except Exception as e: print(f"❌ custom.txt: {e}")
@@ -335,24 +420,37 @@ jobs:
 
           def clean_and_dedup(raw_list, label):
               out, seen_exact = [], set()
-              dropped = {"unsafe":0,"invalid":0,"vmess":0,"dup":0,"quic":0}
+              dropped = {"unsafe":0,"invalid":0,"dup":0,"quic":0,"proto_off":0}
               for line in raw_list:
                   if not line: continue
                   base = line.split("#",1)[0].strip()
                   if not base: continue
                   low = base.lower()
-                  if base[:8].lower() == "vmess://": dropped["vmess"] += 1; continue
-                  if has_unsafe_pattern(base): dropped["unsafe"] += 1; continue
-                  if "type=quic" in low or "type=kcp" in low: dropped["quic"] += 1; continue
+
+                  proto = line_proto(base)
+                  if proto not in ACTIVE_PROTOCOLS:
+                      dropped["proto_off"] += 1; continue
+
+                  if has_unsafe_pattern(base):
+                      dropped["unsafe"] += 1; continue
+
+                  if proto in ('vless','trojan') and ('type=quic' in low or 'type=kcp' in low):
+                      dropped["quic"] += 1; continue
+
                   key = build_dedup_key(line)
-                  if key is None: dropped["invalid"] += 1; continue
-                  if base in seen_exact: dropped["dup"] += 1; continue
+                  if key is None:
+                      dropped["invalid"] += 1; continue
+                  if base in seen_exact:
+                      dropped["dup"] += 1; continue
                   seen_exact.add(base); out.append(base)
-              print(f"  • {label}: Kept={len(out)} | Unsafe={dropped['unsafe']} | Invalid={dropped['invalid']} | Dup={dropped['dup']} | Vmess={dropped['vmess']} | QUIC={dropped['quic']}")
+
+              print(f"  • {label}: Kept={len(out)} | Unsafe={dropped['unsafe']} "
+                    f"| Invalid={dropped['invalid']} | Dup={dropped['dup']} "
+                    f"| QUIC={dropped['quic']} | ProtoOff={dropped['proto_off']}")
               return out
 
           try:
-              cleaned = clean_and_dedup(raw_items, "VLESS/Trojan")
+              cleaned = clean_and_dedup(raw_items, "Active")
               if not cleaned:
                   print("🛑 هیچ کانفیگی یافت نشد. فایل قبلی حفظ شد.")
                   sys.exit(0)
@@ -368,7 +466,7 @@ jobs:
           PYEOF
 
       # ╔═════════════════════╗
-      #    🔄   تمیز IP تزریق               
+      #    🔄   تمیز IP تزریق
       # ╚═════════════════════╝
 
       - name: "Step 2 » Inject Clean CDN IPs"
@@ -475,7 +573,7 @@ jobs:
           PYEOF
 
       # ╔═════════════════════════════════╗
-      #    🧪  تست زنده و حذف سرورهای مرده             
+      #    🧪  تست زنده و حذف سرورهای مرده
       # ╚═════════════════════════════════╝
 
       - name: "Step 3 » Live Test & Filter Dead Servers"
@@ -501,7 +599,7 @@ jobs:
             https://api.github.com/repos/lilendian0x00/xray-knife/releases/latest \
             | grep -o '"browser_download_url": *"[^"]*linux-64[^"]*"' | cut -d '"' -f 4 | head -n 1)
           if [ -z "$KNIFE_URL" ]; then echo "⚠️ URL پیدا نشد"; exit 0; fi
-          wget -q "$KNIFE_URL" -O knife.zip \
+          wget -q "$KNIFE_URL" -o knife.zip \
             && unzip -q -o knife.zip \
             && chmod +x xray-knife \
             || { echo "⚠️ نصب xray-knife ناموفق"; exit 0; }
@@ -536,21 +634,29 @@ jobs:
             fi
           done
 
-      # ╔══════════════════════════╗
-      #    🧹  حذف نهایی تکراری‌ها                      
-      # ╚══════════════════════════╝
+      # ╔═════════════════════════╗
+      #    🧹  حذف نهایی تکراری‌ها
+      # ╚═════════════════════════╝
 
       - name: "Step 4 » Deduplicate Tested Configs"
         if: env.ENABLE_DEDUPLICATE == 'true'
         run: |
           python - << 'PYEOF' || true
-          import os, re, ipaddress, socket, time
+          import os, re, ipaddress, socket, time, base64
+          import json as _json
           from urllib.parse import urlparse, parse_qs, unquote
 
           T0 = time.time()
           ENABLE_LIVE_TEST = os.getenv('ENABLE_LIVE_TEST', 'true') == 'true'
-          KEEP_PER_GROUP = 5
+          KEEP_PER_GROUP = 5 if ENABLE_LIVE_TEST else 15
           NETWORK_BUDGET_SECONDS = 500
+
+          SCHEME_TO_PROTO = {
+              'vless': 'vless', 'trojan': 'trojan', 'vmess': 'vmess',
+              'ss': 'ss', 'ssr': 'ssr',
+              'hysteria': 'hysteria', 'hysteria2': 'hysteria2', 'hy2': 'hysteria2',
+              'tuic': 'tuic', 'wireguard': 'wireguard', 'mieru': 'mieru',
+          }
 
           def split_host_port(netloc):
               if netloc.startswith("["):
@@ -575,71 +681,97 @@ jobs:
               try:
                   parsed = urlparse(line)
                   protocol = (parsed.scheme or "").lower()
-                  if not protocol or not parsed.netloc or "@" not in parsed.netloc: return None
+                  proto = SCHEME_TO_PROTO.get(protocol)
+                  if not proto: return None
 
-                  low_line = line.lower()
-                  if "type=xhttp" in low_line or "extra=" in low_line:
+                  if proto in ('vless', 'trojan'):
+                      if not parsed.netloc or "@" not in parsed.netloc: return None
+
+                      low_line = line.lower()
+                      if "type=xhttp" in low_line or "extra=" in low_line:
+                          try:
+                              ui_raw, netloc = parsed.netloc.rsplit("@", 1)
+                              uuid = unquote(ui_raw).strip().lower()
+                              _h, port = split_host_port(netloc)
+                              return ("xhttp", uuid, port, parsed.path)
+                          except Exception:
+                              return ("xhttp_raw", line.split("#")[0])
+
+                      ui_raw, netloc = parsed.netloc.rsplit("@", 1)
+                      user_info = unquote(ui_raw).strip().lower()
+                      if not user_info: return None
+                      if re.match(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.", user_info): return None
+                      if re.match(r"^[0-9a-f]{32}\.[0-9a-z]", user_info): return None
+                      host, port = split_host_port(netloc)
+                      host = unquote(host).strip("[]").lower().rstrip(".")
+                      if is_private_or_invalid_host(host): return None
+                      q = parse_qs(parsed.query, keep_blank_values=False)
+
+                      def qv(*keys):
+                          for k in keys:
+                              kl = k.lower()
+                              for actual, vals in q.items():
+                                  if actual.lower() == kl and vals:
+                                      v = vals[0]
+                                      if v is not None and v != "": return v.strip()
+                          return ""
+
+                      host_param = qv("host").lower().rstrip(".")
+                      if "/" in host_param or "?" in host_param: host_param = ""
+                      sni = qv("sni","serverName","peer","server_name").lower().rstrip(".")
+                      pbk = qv("pbk","publicKey","public_key")
+                      sid = qv("sid","shortId","short_id")
+                      net_type = qv("type","net").lower() or "tcp"
+                      path = qv("path","serviceName","service_name")
+                      security = qv("security").lower() or "none"
+                      flow = qv("flow").lower()
+                      mode = qv("mode").lower()
+                      alpn = qv("alpn").lower()
+                      encryption = qv("encryption").lower() or "none"
+                      header_type = qv("headerType","headertype").lower()
+                      if header_type == "none": header_type = ""
+                      if proto != "trojan" and security in ("","none") and encryption in ("","none"): return None
+                      if pbk and not re.match(r"^[A-Za-z0-9_\-+/=]+$", pbk): return None
+
+                      if not path: path = "/"
+                      elif "?" in path:
+                          base_p, query = path.split("?", 1)
+                          q_low = query.lower()
+                          branding = ("telegram","planb_net","marambashi","tootffarangi",
+                                      "v2ray_confiig","evay_vpn","mtmvpn","bored_vpn",
+                                      "iranping24","mehrosaboran","tehranargo","dailyconfigs",
+                                      "i10vpn","b2hub","amiraxvpn","atovpn","spiddy",
+                                      "javidnamaniran","arsalanvpn","v2raxx","mitivpn")
+                          is_branding = (not q_low or q_low.startswith("ed=") or any(t in q_low for t in branding))
+                          path = base_p if is_branding else (base_p + "?" + query)
+
+                      if pbk or sid: identity = ("reality", pbk, sid, sni, flow)
+                      elif host_param: identity = ("host", host_param, path, net_type, mode, alpn)
+                      elif sni: identity = ("sni", sni, path, net_type, mode, alpn)
+                      else: identity = ("uuid_only",)
+                      return (protocol, user_info, port, identity, security, net_type,
+                              path, mode, alpn, encryption, header_type)
+
+                  if proto == 'vmess':
                       try:
-                          user_info_raw, netloc = parsed.netloc.rsplit("@", 1)
-                          uuid = unquote(user_info_raw).strip().lower()
-                          _h, port = split_host_port(netloc)
-                          return ("xhttp", uuid, port, parsed.path)
+                          payload = line.split('#', 1)[0][len('vmess://'):].strip()
+                          pad = '=' * ((4 - len(payload) % 4) % 4)
+                          decoded = base64.b64decode(payload + pad, validate=False).decode('utf-8','ignore')
+                          d = _json.loads(decoded)
+                          return ('vmess', d.get('add',''), str(d.get('port','')),
+                                  d.get('id',''), d.get('net',''), d.get('path',''))
                       except Exception:
-                          return ("xhttp_raw", line.split("#")[0])
+                          return ('vmess_raw', line.split('#', 1)[0].strip())
 
-                  user_info_raw, netloc = parsed.netloc.rsplit("@", 1)
-                  user_info = unquote(user_info_raw).strip().lower()
-                  if not user_info: return None
-                  if re.match(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.", user_info): return None
-                  if re.match(r"^[0-9a-f]{32}\.[0-9a-z]", user_info): return None
-                  host, port = split_host_port(netloc)
-                  host = unquote(host).strip("[]").lower().rstrip(".")
-                  if is_private_or_invalid_host(host): return None
-                  q = parse_qs(parsed.query, keep_blank_values=False)
+                  if proto in ('ss', 'tuic', 'hysteria2') and '@' in parsed.netloc:
+                      ui_raw, netloc = parsed.netloc.rsplit("@", 1)
+                      user_info = unquote(ui_raw).strip().lower()
+                      host, port = split_host_port(netloc)
+                      host = unquote(host).strip("[]").lower().rstrip(".")
+                      if is_private_or_invalid_host(host): return None
+                      return (proto, user_info, host, port, parsed.path or '/')
 
-                  def qv(*keys):
-                      for k in keys:
-                          kl = k.lower()
-                          for actual, vals in q.items():
-                              if actual.lower() == kl and vals:
-                                  v = vals[0]
-                                  if v is not None and v != "": return v.strip()
-                      return ""
-
-                  host_param = qv("host").lower().rstrip(".")
-                  if "/" in host_param or "?" in host_param: host_param = ""
-                  sni = qv("sni","serverName","peer","server_name").lower().rstrip(".")
-                  pbk = qv("pbk","publicKey","public_key")
-                  sid = qv("sid","shortId","short_id")
-                  net_type = qv("type","net").lower() or "tcp"
-                  path = qv("path","serviceName","service_name")
-                  security = qv("security").lower() or "none"
-                  flow = qv("flow").lower()
-                  mode = qv("mode").lower()
-                  alpn = qv("alpn").lower()
-                  encryption = qv("encryption").lower() or "none"
-                  header_type = qv("headerType","headertype").lower()
-                  if header_type == "none": header_type = ""
-                  if protocol != "trojan" and security in ("","none") and encryption in ("","none"): return None
-                  if pbk and not re.match(r"^[A-Za-z0-9_\-+/=]+$", pbk): return None
-
-                  if not path: path = "/"
-                  elif "?" in path:
-                      base, query = path.split("?", 1)
-                      q_low = query.lower()
-                      branding = ("telegram","planb_net","marambashi","tootffarangi",
-                                  "v2ray_confiig","evay_vpn","mtmvpn","bored_vpn",
-                                  "iranping24","mehrosaboran","tehranargo","dailyconfigs",
-                                  "i10vpn","b2hub","amiraxvpn","atovpn","spiddy",
-                                  "javidnamaniran","arsalanvpn","v2raxx","mitivpn")
-                      is_branding = (not q_low or q_low.startswith("ed=") or any(t in q_low for t in branding))
-                      path = base if is_branding else (base + "?" + query)
-
-                  if pbk or sid: identity = ("reality", pbk, sid, sni, flow)
-                  elif host_param: identity = ("host", host_param, path, net_type, mode, alpn)
-                  elif sni: identity = ("sni", sni, path, net_type, mode, alpn)
-                  else: identity = ("uuid_only",)
-                  return (protocol, user_info, port, identity, security, net_type, path, mode, alpn, encryption, header_type)
+                  return (proto, line.split('#', 1)[0].strip())
               except Exception:
                   return None
 
@@ -711,7 +843,7 @@ jobs:
           PYEOF
 
       # ╔══════════════════════════════╗
-      #    🔢  شماره‌گذاری و ذخیره شمارنده                
+      #    🔢  شماره‌گذاری و ذخیره شمارنده
       # ╚══════════════════════════════╝
 
       - name: "Step 5 » Numbering & Save Counter"
@@ -783,9 +915,9 @@ jobs:
           print(f"⏱️ زمان گام ۵: {time.time()-T0:.1f} ثانیه")
           PYEOF
 
-      # ╔═════════════════════════╗
-      #    💾  ثبت و ارسال تغییرات                     
-      # ╚═════════════════════════╝
+      # ╔════════════════════════╗
+      #    💾  ثبت و ارسال تغییرات
+      # ╚════════════════════════╝
 
       - name: "Step 6 » Commit & Push Changes"
         run: |
@@ -835,7 +967,7 @@ jobs:
             const status = '${{ job.status }}';
             const emoji  = status === 'success' ? '✅' : '❌';
             const statusFa = status === 'success' ? 'موفق' : 'ناموفق';
-            
+
             const now = new Intl.DateTimeFormat('fa-IR', {
               timeZone: 'Asia/Tehran',
               month: 'long', day: '2-digit',
@@ -850,8 +982,8 @@ jobs:
                   .split(/\r?\n/)
                   .filter(l => l.trim()).length;
               }
-            } catch (e) { 
-              console.log(`⚠️ خطا در خواندن فایل: ${e.message}`); 
+            } catch (e) {
+              console.log(`⚠️ خطا در خواندن فایل: ${e.message}`);
             }
 
             const configCountFa = configCount.toLocaleString('fa-IR');
@@ -864,29 +996,29 @@ jobs:
             try {
               const issues = await github.rest.issues.listForRepo({ owner, repo, state: 'open', per_page: 100 });
               existing = issues.data.find(i => i.title?.includes('[AUTO-NOTIFY]'));
-            } catch (e) { 
-              console.log(`⚠️ دریافت لیست ناموفق: ${e.message}`); 
+            } catch (e) {
+              console.log(`⚠️ دریافت لیست ناموفق: ${e.message}`);
             }
 
             if (existing) {
               try {
                 await github.rest.issues.update({ owner, repo, issue_number: existing.number, title, body });
                 console.log(`✓ Issue #${existing.number} آپدیت شد.`);
-              } catch (e) { 
-                console.log(`⚠️ آپدیت ناموفق: ${e.message}`); 
+              } catch (e) {
+                console.log(`⚠️ آپدیت ناموفق: ${e.message}`);
               }
 
               try {
                 await github.rest.issues.createComment({ owner, repo, issue_number: existing.number, body: commentBody });
                 console.log(`✓ کامنت جدید اضافه شد.`);
-              } catch (e) { 
-                console.log(`⚠️ کامنت ناموفق: ${e.message}`); 
+              } catch (e) {
+                console.log(`⚠️ کامنت ناموفق: ${e.message}`);
               }
             } else {
               try {
                 await github.rest.issues.create({ owner, repo, title, body });
                 console.log(`✓ Issue جدید ساخته شد.`);
-              } catch (e) { 
-                console.log(`⚠️ ساخت Issue ناموفق: ${e.message}`); 
+              } catch (e) {
+                console.log(`⚠️ ساخت Issue ناموفق: ${e.message}`);
               }
             }
