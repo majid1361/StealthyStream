@@ -16,3 +16,4 @@ v2rayNG_Matsuri
 VpnProxy4free
 PrivateVPNs
 free1_vpn
+V2RayRootFree
