@@ -27,11 +27,11 @@ env:
   PROTO_VMESS:      'true'
   PROTO_SS:         'true'
   PROTO_SSR:        'true'
-  PROTO_HYSTERIA:   'true'
-  PROTO_HYSTERIA2:  'true'
-  PROTO_TUIC:       'true'
-  PROTO_WIREGUARD:  'true'
-  PROTO_MIERU:      'true'
+  PROTO_HYSTERIA:   'false'
+  PROTO_HYSTERIA2:  'false'
+  PROTO_TUIC:       'false'
+  PROTO_WIREGUARD:  'false'
+  PROTO_MIERU:      'false'
 
   TEST_SAFE_PROTOCOLS: 'vless,trojan'
 
