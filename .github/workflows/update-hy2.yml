@@ -24,7 +24,7 @@ env:
   # ╚════════════════════╝ 
   PROTO_VLESS:      'true'
   PROTO_TROJAN:     'true'
-  PROTO_VMESS:      'true'
+  PROTO_VMESS:      'false'
   PROTO_SS:         'true'
   PROTO_SSR:        'true'
   PROTO_HYSTERIA:   'true'
@@ -33,7 +33,7 @@ env:
   PROTO_WIREGUARD:  'true'
   PROTO_MIERU:      'true'
 
-  TEST_SAFE_PROTOCOLS: 'vless,trojan,vmess,ss'
+  TEST_SAFE_PROTOCOLS: 'vless,trojan,ss'
 
 permissions:
   contents: write
