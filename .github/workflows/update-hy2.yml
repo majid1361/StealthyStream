@@ -3,25 +3,25 @@ name: StealthyStream Multi-Source Aggregator
 on:
   workflow_dispatch:
 
-# ╔════════════════════════════════════════════════╗
+# ╔═══════════════════════════════════════════════╗
 #       ⚙️   پنل کنترل — بخش‌ها را فعال یا غیرفعال کنید
-# ╠════════════════════════════════════════════════╣
+# ╠═══════════════════════════════════════════════╣
 #     ENABLE_GITHUB_FETCH      ›   دریافت از گیت‌هاب
 #     ENABLE_TELEGRAM_FETCH    ›   دریافت از تلگرام
 #     ENABLE_INJECT            ›   تمیز IP تزریق
 #     ENABLE_LIVE_TEST         ›   تست زنده سرورها
 #     ENABLE_DEDUPLICATE       ›   حذف تکراری‌ها
-# ╚════════════════════════════════════════════════╝
+# ╚═══════════════════════════════════════════════╝
 env:
   ENABLE_GITHUB_FETCH: 'true'
   ENABLE_TELEGRAM_FETCH: 'true'
   ENABLE_INJECT: 'false'
-  ENABLE_LIVE_TEST: 'false'
-  ENABLE_DEDUPLICATE: 'false'
+  ENABLE_LIVE_TEST: 'true'
+  ENABLE_DEDUPLICATE: 'true'
 
-  # ╔═════════════════════╗
+  # ╔════════════════════╗
   #    🧬 پنل انتخاب پروتکل
-  # ╚═════════════════════╝ 
+  # ╚════════════════════╝ 
   PROTO_VLESS:      'true'
   PROTO_TROJAN:     'true'
   PROTO_VMESS:      'true'
@@ -34,7 +34,6 @@ env:
   PROTO_MIERU:      'true'
 
   TEST_SAFE_PROTOCOLS: 'vless,trojan'
-  AUTO_SAFE_FOR_TEST:  'true'
 
 permissions:
   contents: write
@@ -49,9 +48,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
 
-      # ╔═══════════════════════╗
+      # ╔═════════════════════╗
       #     📦 آماده‌سازی پروژه
-      # ╚═══════════════════════╝
+      # ╚═════════════════════╝
 
       - name: Checkout Repository
         uses: actions/checkout@v4
@@ -68,9 +67,9 @@ jobs:
           python -m pip install --upgrade pip || echo "pip upgrade skipped"
           pip install --retries 5 requests || { echo "requests install failed"; exit 1; }
 
-      # ╔══════════════════════════════════╗
+      # ╔════════════════════════════════╗
       #     📥 گردآوری و پالایش کانفیگ‌های خام
-      # ╚══════════════════════════════════╝
+      # ╚════════════════════════════════╝
 
       - name: "Step 1 » Fetch & Filter Configs"
         run: |
@@ -110,19 +109,8 @@ jobs:
           def get_active_protocols():
               enabled = {p for p in set(SCHEME_TO_PROTO.values())
                          if os.getenv('PROTO_' + p.upper(), 'false') == 'true'}
-              safe_mode = (ENABLE_LIVE_TEST
-                           and os.getenv('AUTO_SAFE_FOR_TEST', 'true') == 'true')
-              if safe_mode:
-                  safe = {s.strip().lower() for s in
-                          os.getenv('TEST_SAFE_PROTOCOLS', 'vless,trojan').split(',')
-                          if s.strip()}
-                  effective = enabled & safe
-                  if enabled - safe:
-                      print(f"🛡️ Safe-Mode: {sorted(enabled - safe)} → غیرفعال")
-              else:
-                  effective = enabled
-              print(f"🧬 پروتکل‌های فعال: {sorted(effective)}")
-              return effective
+              print(f"🧬 پروتکل‌های فعال: {sorted(enabled)}")
+              return enabled
 
           ACTIVE_PROTOCOLS = get_active_protocols()
           if not ACTIVE_PROTOCOLS:
@@ -454,11 +442,20 @@ jobs:
               if not cleaned:
                   print("🛑 هیچ کانفیگی یافت نشد. فایل قبلی حفظ شد.")
                   sys.exit(0)
-              content = "\n".join(cleaned) + "\n"
-              if atomic_write("vless_trojan_filtered.txt", content):
-                  print(f"🎉 vless_trojan_filtered.txt → {len(cleaned)} کانفیگ")
+
+              if ENABLE_LIVE_TEST:
+                  safe_protos = {s.strip().lower() for s in os.getenv('TEST_SAFE_PROTOCOLS', 'vless,trojan').split(',') if s.strip()}
+                  testable_lines = [c for c in cleaned if line_proto(c) in safe_protos]
+                  untested_lines = [c for c in cleaned if line_proto(c) not in safe_protos]
+                  
+                  atomic_write("testable_raw.txt", "\n".join(testable_lines) + "\n" if testable_lines else "")
+                  atomic_write("untested_raw.txt", "\n".join(untested_lines) + "\n" if untested_lines else "")
+                  print(f"🎉 testable_raw.txt → {len(testable_lines)} کانفیگ")
+                  print(f"🎉 untested_raw.txt → {len(untested_lines)} کانفیگ")
               else:
-                  print("⚠️ نوشتن فایل خروجی ناموفق.")
+                  atomic_write("testable_raw.txt", "\n".join(cleaned) + "\n")
+                  atomic_write("untested_raw.txt", "")
+                  print(f"🎉 testable_raw.txt → {len(cleaned)} کانفیگ")
           except Exception as e:
               print(f"❌ clean/write: {e}")
 
@@ -566,7 +563,7 @@ jobs:
                       try: os.remove(tmp)
                       except Exception: pass
 
-          try: process_file("vless_trojan_filtered.txt")
+          try: process_file("testable_raw.txt")
           except Exception as e: print(f"❌ process_file: {e}")
 
           print(f"⏱️ زمان گام ۲: {time.time()-T0:.1f} ثانیه")
@@ -605,9 +602,9 @@ jobs:
             || { echo "⚠️ نصب xray-knife ناموفق"; exit 0; }
           echo "✓ xray-knife نصب شد."
 
-          TARGETS=("vless_trojan")
+          TARGETS=("testable")
           for TARGET in "${TARGETS[@]}"; do
-            INPUT_FILE="${TARGET}_filtered.txt"
+            INPUT_FILE="${TARGET}_raw.txt"
             OUTPUT_FILE="${TARGET}_alive.txt"
             LOG_FILE="${TARGET}_delays.log"
             if [ ! -s "$INPUT_FILE" ]; then
@@ -634,9 +631,9 @@ jobs:
             fi
           done
 
-      # ╔═════════════════════════╗
+      # ╔════════════════════════╗
       #    🧹  حذف نهایی تکراری‌ها
-      # ╚═════════════════════════╝
+      # ╚════════════════════════╝
 
       - name: "Step 4 » Deduplicate Tested Configs"
         if: env.ENABLE_DEDUPLICATE == 'true'
@@ -796,7 +793,7 @@ jobs:
               except Exception:
                   return 9999
 
-          def dedup_file(path):
+          def dedup_file(path, do_ping=True):
               if not os.path.exists(path): return
               try:
                   with open(path,"r",encoding="utf-8") as f:
@@ -809,7 +806,7 @@ jobs:
               for s in raw_lines:
                   key = build_dedup_key(s)
                   if key is None: continue
-                  delay = get_delay(s)
+                  delay = get_delay(s) if do_ping else 0
                   groups.setdefault(key, []).append((delay, s))
 
               out = []; total_dropped = 0
@@ -827,90 +824,63 @@ jobs:
                   with open(tmp,"w",encoding="utf-8") as f:
                       f.write("\n".join(out) + ("\n" if out else ""))
                   os.replace(tmp, path)
-                  print(f"✅ سالم نهایی: {len(out)}")
-                  print(f"🧹 حذف‌شده: {total_dropped}")
-                  print(f"📁 گروه‌های یکتا: {len(groups)}")
+                  print(f"✅ {path}: {len(out)} کانفیگ سالم")
+                  print(f"🧹 {path}: {total_dropped} کانفیگ حذف شد")
+                  print(f"📁 {path}: {len(groups)} گروه یکتا")
               except Exception as e:
                   print(f"⚠️ خطا در نوشتن {path}: {e}")
                   if os.path.exists(tmp):
                       try: os.remove(tmp)
                       except Exception: pass
 
-          try: dedup_file("vless_trojan_filtered.txt")
+          try: 
+              dedup_file("testable_raw.txt", do_ping=ENABLE_LIVE_TEST)
+              dedup_file("untested_raw.txt", do_ping=False)
           except Exception as e: print(f"❌ dedup: {e}")
 
           print(f"⏱️ زمان گام ۴: {time.time()-T0:.1f} ثانیه")
           PYEOF
 
-      # ╔══════════════════════════════╗
-      #    🔢  شماره‌گذاری و ذخیره شمارنده
-      # ╚══════════════════════════════╝
+      # ╔═════════════════════════════╗
+      #    🔢  شماره‌گذاری و ذخیره خروجی
+      # ╚═════════════════════════════╝
 
-      - name: "Step 5 » Numbering & Save Counter"
+      - name: "Step 5 » Numbering & Combine"
         run: |
           python - << 'PYEOF' || true
-          import os, time
+          import os, time, sys
           from urllib.parse import quote
 
           T0 = time.time()
-          counter_file = "counter.txt"
-          start_counter = 1
-          try:
-              if os.path.exists(counter_file):
-                  with open(counter_file,"r",encoding="utf-8") as f:
-                      txt = f.read().strip()
-                  if txt.isdigit(): start_counter = int(txt) + 1
-          except Exception as e:
-              print(f"⚠️ خطا در شمارنده: {e}")
-
           tag_prefix = quote("⚡ULTRA-TITAN-SRV-")
-          current_number = start_counter
+          current_number = 1
+          out_file = "vless_trojan_filtered.txt"
 
-          def number_file(filename):
-              global current_number
-              if not os.path.exists(filename): return False
-              try:
-                  with open(filename,"r",encoding="utf-8") as f:
-                      lines = [l.strip() for l in f if l.strip()]
-              except Exception as e:
-                  print(f"⚠️ خطا در {filename}: {e}"); return False
-              if not lines: return False
+          all_configs = []
+          for f in ["testable_raw.txt", "untested_raw.txt"]:
+              if os.path.exists(f):
+                  try:
+                      with open(f, "r", encoding="utf-8") as file:
+                          all_configs.extend([l.strip() for l in file if l.strip()])
+                  except Exception as e:
+                      print(f"⚠️ خطا در خواندن {f}: {e}")
 
-              out_lines = []
-              for cfg in lines:
-                  base = cfg.split("#", 1)[0].strip()
-                  out_lines.append(f"{base}#{tag_prefix}{current_number}")
-                  current_number += 1
+          if not all_configs:
+              print("ℹ️ کانفیگی برای شماره‌گذاری وجود ندارد.")
+              sys.exit(0)
 
-              tmp = filename + ".tmp"
-              try:
-                  with open(tmp,"w",encoding="utf-8") as f:
-                      f.write("\n".join(out_lines) + "\n")
-                  os.replace(tmp, filename)
-                  print(f"🏷️ {filename} → {len(out_lines)} کانفیگ")
-                  return True
-              except Exception as e:
-                  print(f"⚠️ خطا در {filename}: {e}")
-                  if os.path.exists(tmp):
-                      try: os.remove(tmp)
-                      except Exception: pass
-                  return False
+          out_lines = []
+          for cfg in all_configs:
+              base = cfg.split("#", 1)[0].strip()
+              out_lines.append(f"{base}#{tag_prefix}{current_number}")
+              current_number += 1
 
           try:
-              wrote = number_file("vless_trojan_filtered.txt")
-              if wrote and current_number > start_counter:
-                  last_saved = current_number - 1
-                  tmp = counter_file + ".tmp"
-                  try:
-                      with open(tmp,"w",encoding="utf-8") as f: f.write(str(last_saved))
-                      os.replace(tmp, counter_file)
-                      print(f"🔢 شمارنده: {start_counter} → {last_saved}")
-                  except Exception as e:
-                      print(f"⚠️ خطا در شمارنده: {e}")
-              else:
-                  print("ℹ️ کانفیگ جدیدی نبود.")
+              with open(out_file, "w", encoding="utf-8") as f:
+                  f.write("\n".join(out_lines) + "\n")
+              print(f"🏷️ {out_file} → {len(out_lines)} کانفیگ (1 → {current_number-1})")
           except Exception as e:
-              print(f"❌ شماره‌گذاری: {e}")
+              print(f"⚠️ خطا در نوشتن {out_file}: {e}")
 
           print(f"⏱️ زمان گام ۵: {time.time()-T0:.1f} ثانیه")
           PYEOF
@@ -929,7 +899,6 @@ jobs:
           fi
 
           git add vless_trojan_filtered.txt
-          [ -f counter.txt ] && git add counter.txt
 
           if git diff --cached --quiet; then
             echo "ℹ️ تغییری برای commit نیست."; exit 0
