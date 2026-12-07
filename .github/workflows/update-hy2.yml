@@ -596,7 +596,7 @@ jobs:
             https://api.github.com/repos/lilendian0x00/xray-knife/releases/latest \
             | grep -o '"browser_download_url": *"[^"]*linux-64[^"]*"' | cut -d '"' -f 4 | head -n 1)
           if [ -z "$KNIFE_URL" ]; then echo "⚠️ URL پیدا نشد"; exit 0; fi
-          wget -q "$KNIFE_URL" -o knife.zip \
+          wget -q "$KNIFE_URL" -O knife.zip \
             && unzip -q -o knife.zip \
             && chmod +x xray-knife \
             || { echo "⚠️ نصب xray-knife ناموفق"; exit 0; }
