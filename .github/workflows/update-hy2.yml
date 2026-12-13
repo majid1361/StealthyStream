@@ -645,7 +645,7 @@ jobs:
 
           T0 = time.time()
           ENABLE_LIVE_TEST = os.getenv('ENABLE_LIVE_TEST', 'true') == 'true'
-          KEEP_PER_GROUP = 2 if ENABLE_LIVE_TEST else 10
+          KEEP_PER_GROUP = 1 if ENABLE_LIVE_TEST else 10
           NETWORK_BUDGET_SECONDS = 500
 
           SCHEME_TO_PROTO = {
