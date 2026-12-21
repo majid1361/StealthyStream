@@ -25,7 +25,7 @@ env:
   PROTO_VLESS:      'true'
   PROTO_TROJAN:     'true'
   PROTO_VMESS:      'false'
-  PROTO_SS:         'false'
+  PROTO_SS:         'true'
   PROTO_SSR:        'false'
   PROTO_HYSTERIA:   'false'
   PROTO_HYSTERIA2:  'false'
