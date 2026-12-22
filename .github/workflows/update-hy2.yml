@@ -610,11 +610,11 @@ jobs:
             if [ ! -s "$INPUT_FILE" ]; then
               echo "⏭️ $INPUT_FILE خالی."; continue
             fi
-            echo "🧪 تست $INPUT_FILE (max delay 10000ms)..."
+            echo "🧪 تست $INPUT_FILE (max delay 5000ms)..."
             timeout --kill-after=60 7200 ./xray-knife http \
               -f "$INPUT_FILE" \
-              --prescan --prescan-timeout 10000 --prescan-workers 25 \
-              --mdelay 10000 -t 20 -v -o "$OUTPUT_FILE" > "$LOG_FILE" 2>&1 || true
+              --prescan --prescan-timeout 5000 --prescan-workers 25 \
+              --mdelay 5000 -t 20 -v -o "$OUTPUT_FILE" > "$LOG_FILE" 2>&1 || true
 
             if [ -s "$OUTPUT_FILE" ]; then
               sed -i '/^$/d' "$OUTPUT_FILE" || true
