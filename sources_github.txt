@@ -16,3 +16,4 @@ https://sub-seven-psi.vercel.app/api?user=github-source
 #https://raw.githubusercontent.com/mahsanet/MahsaFreeConfig/refs/heads/main/mtn/sub_2.txt
 #https://raw.githubusercontent.com/mahsanet/MahsaFreeConfig/refs/heads/main/mtn/sub_3.txt
 #https://raw.githubusercontent.com/mahsanet/MahsaFreeConfig/refs/heads/main/mtn/sub_4.txt
+https://jp3.ir/bot/sub/?hash=da82110583f5900c4f7bb87e096b04b1
