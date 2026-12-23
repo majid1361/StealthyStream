@@ -1,4 +1,4 @@
-https://sub-seven-psi.vercel.app/api?user=github-source
+#https://sub-seven-psi.vercel.app/api?user=github-source
 https://jp3.ir/bot/sub/?hash=da82110583f5900c4f7bb87e096b04b1
 #https://raw.githubusercontent.com/Surfboardv2ray/TGParse/main/splitted/vless
 #https://raw.githubusercontent.com/4n0nymou3/multi-proxy-config-fetcher/refs/heads/main/configs/proxy_configs.txt
