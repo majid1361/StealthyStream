@@ -14,7 +14,7 @@ on:
 # ╚═══════════════════════════════════════════════╝
 env:
   ENABLE_GITHUB_FETCH: 'true'
-  ENABLE_TELEGRAM_FETCH: 'true'
+  ENABLE_TELEGRAM_FETCH: 'false'
   ENABLE_INJECT: 'false'
   ENABLE_LIVE_TEST: 'false'
   ENABLE_DEDUPLICATE: 'false'
