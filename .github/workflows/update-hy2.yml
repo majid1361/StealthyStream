@@ -24,14 +24,14 @@ env:
   # ╚════════════════════╝ 
   PROTO_VLESS:      'true'
   PROTO_TROJAN:     'true'
-  PROTO_VMESS:      'false'
+  PROTO_VMESS:      'true'
   PROTO_SS:         'true'
-  PROTO_SSR:        'false'
-  PROTO_HYSTERIA:   'false'
-  PROTO_HYSTERIA2:  'false'
-  PROTO_TUIC:       'false'
-  PROTO_WIREGUARD:  'false'
-  PROTO_MIERU:      'false'
+  PROTO_SSR:        'true'
+  PROTO_HYSTERIA:   'true'
+  PROTO_HYSTERIA2:  'true'
+  PROTO_TUIC:       'true'
+  PROTO_WIREGUARD:  'true'
+  PROTO_MIERU:      'true'
 
   TEST_SAFE_PROTOCOLS: 'vless,trojan,ss'
 
