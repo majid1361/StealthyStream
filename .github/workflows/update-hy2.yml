@@ -13,8 +13,8 @@ on:
 #     ENABLE_DEDUPLICATE       ›   حذف تکراری‌ها
 # ╚═══════════════════════════════════════════════╝
 env:
-  ENABLE_GITHUB_FETCH: 'true'
-  ENABLE_TELEGRAM_FETCH: 'false'
+  ENABLE_GITHUB_FETCH: 'false'
+  ENABLE_TELEGRAM_FETCH: 'true'
   ENABLE_INJECT: 'false'
   ENABLE_LIVE_TEST: 'false'
   ENABLE_DEDUPLICATE: 'false'
